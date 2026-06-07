@@ -1,0 +1,49 @@
+name: Deploy React to EC2
+
+on:
+  push:
+    branches:
+      - master   # change to master if that's your default branch
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build React app
+        run: npm run build
+
+      - name: Copy build files to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: 'build/*'
+          target: '/home/ubuntu/deploy-tmp'
+          strip_components: 1   # removes the 'build/' prefix
+
+      - name: Move files and reload Nginx
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            sudo rm -rf ${{ secrets.EC2_TARGET_DIR }}/*
+            sudo cp -r /home/ubuntu/deploy-tmp/* ${{ secrets.EC2_TARGET_DIR }}/
+            sudo chown -R www-data:www-data ${{ secrets.EC2_TARGET_DIR }}
+            rm -rf /home/ubuntu/deploy-tmp
+            sudo nginx -t && sudo systemctl reload nginx
